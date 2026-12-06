@@ -170,6 +170,12 @@ antiguedad_segundos es la hora del servidor menos actualizado_en.
 - **(7) Cómo se obtiene el token del operador.** La autenticación no es parte del flujo de posición, así que queda fuera de este contrato.
 - **(18) El catálogo de rutas y paradas.** Es el atajo que nombramos en `cierre.md`: hoy las paradas son simuladas.
 
+- **(18) El catálogo de rutas y paradas.** ...
+
+### Cambios posteriores a la prueba
+
+- **(15) `actualizado_en` de la vista de ruta.** ...
+
 ## Límites de la prueba
 
 La prueba revisa si el contrato es claro y completo, no si el sistema está integrado. El agente pudo recorrer la tarea completa: los reintentos, la posición del bus, la única alerta y la respuesta "sin estimación" para Ana. Lo que tuvo que suponer muestra dónde el contrato no era claro.
