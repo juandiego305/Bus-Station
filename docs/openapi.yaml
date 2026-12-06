@@ -381,7 +381,10 @@ components:
       required: [ruta_id, actualizado_en, buses]
       properties:
         ruta_id: { type: string }
-        actualizado_en: { type: string, format: date-time }
+        actualizado_en:
+          type: string
+          format: date-time
+          description: Timestamp de captura más reciente entre los buses de la vista.
         buses:
           type: array
           items: { $ref: '#/components/schemas/BusEnVivo' }
