@@ -86,7 +86,7 @@ paths:
             Retry-After. Si el reintento llega con más de 180 segundos de atraso,
             responde 422, porque el primer intento nunca quedó registrado.
           headers:
-            Retry-After:s
+            Retry-After:
               description: Segundos que el GPS debe esperar antes de reintentar.
               schema: { type: integer, minimum: 1 }
           content:
