@@ -26,10 +26,13 @@ paths:
         1: para una posición nueva, timestamp no puede estar en el futuro ni
         tener más de 180 segundos de atraso respecto a recibido_en, límite de
         conectividad celular del caso. Si incumple la ventana, responde 422 y
-        no publica el evento. Regla de negocio 2 e idempotencia: evento_id se
-        forma exactamente como bus_id:timestamp. El Gateway busca primero
-        esa identidad:
-        repetir exactamente el mismo reporte devuelve 202 con el mismo
+        no publica el evento. Idempotencia: evento_id se
+        forma exactamente como bus_id:timestamp, con el timestamp normalizado
+        a UTC con sufijo Z y sin fracción de segundo; por ejemplo,
+        2026-12-06T09:10:00-05:00 y 2026-12-06T14:10:00.000Z son el mismo
+        reporte. Dos reportes son el mismo si coinciden campo a campo por
+        valor (0 y 0.0 son iguales). El Gateway busca primero
+        esa identidad: repetir exactamente el mismo reporte devuelve 202 con el mismo
         evento_id, incluso si el reintento llega más de 180 segundos después
         del reporte original, y no duplica efectos posteriores. Si se reutiliza
         esa identidad con datos distintos, responde 409. Esta verificación de
@@ -124,9 +127,11 @@ paths:
       summary: Consulta la última posición conocida de un bus
       description: >-
         Devuelve el último estado por timestamp de captura GPS, no por orden de
-        llegada. La respuesta incluye el timestamp del reporte para que el
-        cliente pueda evaluar su frescura y se puede almacenar en caché por
-        hasta 15 segundos.
+        llegada. Si el bus dejó de reportar, sigue devolviendo esa última
+        posición y no cambia su estado; la respuesta trae antiguedad_segundos,
+        calculada como hora del servidor menos timestamp, para que el operador
+        vea cuánto hace que no se sabe del bus sin depender de su propio
+        reloj. Se puede almacenar en caché por hasta 15 segundos.
       servers:
         - url: http://localhost:3002
       parameters:
@@ -144,7 +149,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BusEnVivo'
+                allOf:
+                  - $ref: '#/components/schemas/BusEnVivo'
+                  - type: object
+                    required: [antiguedad_segundos]
+                    properties:
+                      antiguedad_segundos:
+                        type: integer
+                        minimum: 0
+                        description: Hora del servidor menos timestamp del último reporte.
         '404':
           description: Todavía no hay una posición conocida para ese bus.
           content:
@@ -164,10 +177,19 @@ paths:
       operationId: consultarLlegadaPorParada
       summary: Consulta el tiempo estimado de llegada a una parada
       description: >-
-        Devuelve la última estimación calculada a partir de una posición GPS.
-        actualizado_en indica el timestamp del reporte usado en el cálculo;
-        una respuesta puede estar desactualizada si el consumidor de eventos
-        está atrasado.
+        Devuelve una sola estimación: la del bus de la ruta que llega primero a
+        la parada entre los que aún no la han pasado. Si hay buses con
+        estimación vigente, se elige entre ellos y nunca se prefiere uno sin
+        estimación vigente. actualizado_en es el timestamp de captura del
+        reporte usado en el cálculo, y antiguedad_segundos es la hora del
+        servidor menos actualizado_en.
+        Regla de negocio 2: las estimaciones de llegada se refrescan al menos
+        cada 15 segundos para apps y pantallas (RF-03). Si la estimación más
+        reciente tiene más de 15 segundos respecto a la hora del servidor,
+        porque el bus dejó de reportar o el consumidor de eventos está
+        atrasado, la API no la entrega como vigente: responde 200 con
+        vigente en false, antiguedad_segundos y sin eta_minutos, y el cliente
+        debe mostrar "sin estimación" en lugar de minutos viejos.
       servers:
         - url: http://localhost:3003
       parameters:
@@ -215,8 +237,12 @@ paths:
         alerta debe aparecer aquí en un máximo de 15 segundos. Una respuesta
         200 con lista vacía dentro de esa ventana significa que aún no hay
         alerta visible; después de la ventana indica que no hay alerta activa
-        para esos filtros. La implementación actual aún no admite filtros ni
-        garantiza ese tiempo de propagación.
+        para esos filtros. Solo el operador de flota puede consultar las
+        alertas (RF-05): sin token responde 401 y con un token que no es de
+        operador responde 403. La implementación actual aún no admite filtros,
+        no exige token ni garantiza ese tiempo de propagación.
+      security:
+        - tokenOperador: []
       servers:
         - url: http://localhost:3004
       parameters:
@@ -240,6 +266,18 @@ paths:
                 maxItems: 50
                 items:
                   $ref: '#/components/schemas/AlertaActiva'
+        '401':
+          description: La petición no trae token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: El token no pertenece a un operador de flota.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           description: El servicio de alertas o Redis no está disponible.
           content:
@@ -288,6 +326,11 @@ paths:
                 $ref: '#/components/schemas/Error'
 
 components:
+  securitySchemes:
+    tokenOperador:
+      type: http
+      scheme: bearer
+      description: Token emitido al operador de flota.
   parameters:
     RutaId:
       name: rutaId
@@ -343,12 +386,19 @@ components:
           items: { $ref: '#/components/schemas/BusEnVivo' }
     EstimacionLlegada:
       type: object
-      required: [ruta_id, parada_id, bus_id, eta_minutos, actualizado_en]
+      required: [ruta_id, parada_id, bus_id, vigente, antiguedad_segundos, actualizado_en]
       properties:
         ruta_id: { type: string }
         parada_id: { type: string }
         bus_id: { type: string }
-        eta_minutos: { type: integer, minimum: 0 }
+        vigente:
+          type: boolean
+          description: false si la estimación tiene más de 15 segundos (RF-03).
+        antiguedad_segundos: { type: integer, minimum: 0 }
+        eta_minutos:
+          type: integer
+          minimum: 0
+          description: Solo viene cuando vigente es true.
         actualizado_en: { type: string, format: date-time }
     AlertaActiva:
       type: object
