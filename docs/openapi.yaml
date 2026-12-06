@@ -95,10 +95,11 @@ paths:
         Devuelve una VistaEnVivoRuta, recurso de lectura construido a partir de
         las posiciones más recientes por bus; no corresponde a una tabla de
         base de datos. Para cada bus gana el timestamp de origen más reciente,
-        aunque el reporte haya llegado antes que uno más antiguo. La vista
-        informa actualizado_en para que el consumidor evalúe su frescura y
-        admite caché pública de hasta 15 segundos. Si aún no hay posiciones,
-        devuelve una vista válida con buses vacío.
+        aunque el reporte haya llegado antes que uno más antiguo. actualizado_en
+        es el timestamp de captura más reciente entre los buses de la vista, no
+        la hora en que se armó la respuesta; si buses está vacío, es la hora
+        del servidor. Admite caché pública de hasta 15 segundos. Si aún no hay
+        posiciones, devuelve una vista válida con buses vacío.
       servers:
         - url: http://localhost:3002
       parameters:
