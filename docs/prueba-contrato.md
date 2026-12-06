@@ -166,7 +166,7 @@ antiguedad_segundos es la hora del servidor menos actualizado_en.
 
 ### Suposiciones que no cambiamos y por qué
 
-- **(4, 9, 11) Lo que hoy no está implementado** (deduplicación en el Gateway y filtros de alertas). El contrato ya lo advierte: describe el comportamiento objetivo, no el código actual.
+- **(4, 11) Lo que hoy no está implementado** (deduplicación en el Gateway y filtros de alertas). El contrato ya lo advierte: describe el comportamiento objetivo, no el código actual.
 - **(7) Cómo se obtiene el token del operador.** La autenticación no es parte del flujo de posición, así que queda fuera de este contrato.
 - **(18) El catálogo de rutas y paradas.** Es el atajo que nombramos en `cierre.md`: hoy las paradas son simuladas.
 
@@ -174,6 +174,7 @@ antiguedad_segundos es la hora del servidor menos actualizado_en.
 
 - **(15) `actualizado_en` de la vista de ruta.** El agente no sabía si era la hora del cálculo o del último reporte. Ahora `GET /rutas/{rutaId}/buses` dice que es el timestamp de captura más reciente entre los buses de la vista, o la hora del servidor si no hay buses.
 - **(5) Reintento ante un 503.** El agente supuso que reintentar era seguro, pero no sabía cuándo. Ahora el 503 de `POST /posiciones` trae `Retry-After` y aclara que, si el reintento llega con más de 180 s de atraso, responde 422, porque el primer intento nunca quedó registrado.
+- **(9) La alerta `SIN_REPORTAR`.** El agente no sabía cuándo se genera ni qué `evento_id` lleva. Ahora `AlertaActiva` dice que se genera cuando un bus pasa más de 20 s sin reportar, que no trae `evento` y que por eso no aparece al filtrar por `evento_id`. `evento` ya no es obligatorio para todas las alertas.
 
 ## Límites de la prueba
 
