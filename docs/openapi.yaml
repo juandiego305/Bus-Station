@@ -108,7 +108,7 @@ paths:
           description: Vista vigente de la ruta, posiblemente sin buses reportados aún.
           headers:
             Cache-Control:
-              schema: { type: string, example: 'public, max-age=15' }
+              schema: { type: string, examples: ['public, max-age=15'] }
           content:
             application/json:
               schema:
@@ -145,7 +145,7 @@ paths:
           description: Última posición conocida del bus.
           headers:
             Cache-Control:
-              schema: { type: string, example: 'public, max-age=15' }
+              schema: { type: string, examples: ['public, max-age=15'] }
           content:
             application/json:
               schema:
@@ -204,7 +204,7 @@ paths:
           description: Estimación disponible para la ruta y parada.
           headers:
             Cache-Control:
-              schema: { type: string, example: 'public, max-age=15' }
+              schema: { type: string, examples: ['public, max-age=15'] }
           content:
             application/json:
               schema:
@@ -362,7 +362,7 @@ components:
         evento_id:
           type: string
           description: Identidad idempotente formada exactamente como bus_id:timestamp.
-          example: 'bus-42:2026-12-06T14:10:00Z'
+          examples: ['bus-42:2026-12-06T14:10:00Z']
     BusEnVivo:
       type: object
       required: [bus_id, ruta_id, timestamp, lat, lon, velocidad_kmh, estado]
