@@ -80,7 +80,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Kafka no está disponible; el GPS puede reintentar la publicación.
+          description: >-
+            Kafka no está disponible y el reporte no quedó registrado. El GPS
+            reintenta con el mismo cuerpo después de los segundos que indica
+            Retry-After. Si el reintento llega con más de 180 segundos de atraso,
+            responde 422, porque el primer intento nunca quedó registrado.
+          headers:
+            Retry-After:s
+              description: Segundos que el GPS debe esperar antes de reintentar.
+              schema: { type: integer, minimum: 1 }
           content:
             application/json:
               schema:
