@@ -216,5 +216,6 @@ for s in services/*/; do (cd "$s" && npm install); done
 ## Entregables del examen final
 
 - Contrato OpenAPI: [docs/openapi.yaml](docs/openapi.yaml)
+- Captura del contrato en editor.swagger.io: [docs/img/swagger.png](docs/img/swagger.png)
 - Prueba del contrato: [docs/prueba-contrato.md](docs/prueba-contrato.md)
 - Cierre y revisión de la decisión: [docs/cierre.md](docs/cierre.md)
