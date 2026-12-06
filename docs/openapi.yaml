@@ -1,0 +1,393 @@
+openapi: 3.1.0
+info:
+  title: API de posiciones y operación de transporte en vivo
+  version: 1.0.0
+  description: >-
+    Contrato del flujo de posición GPS del Grupo 6. Describe la ingesta de
+    posiciones y las vistas que consumen usuarios, operadores y el ente gestor.
+servers:
+  - url: http://localhost
+    description: La implementación local expone cada operación en el puerto de su servicio.
+tags:
+  - name: Ingesta GPS
+  - name: Tiempo real
+  - name: Operación
+  - name: Histórico
+paths:
+  /posiciones:
+    post:
+      tags: [Ingesta GPS]
+      operationId: registrarPosicionGPS
+      summary: Registra una posición reportada por un bus
+      description: >-
+        El GPS envía una posición cada 4 segundos. timestamp es el instante de
+        captura del GPS en RFC 3339; recibido_en
+        es la hora UTC del Gateway y no la envía el cliente. Regla de negocio
+        1: para una posición nueva, timestamp no puede estar en el futuro ni
+        tener más de 180 segundos de atraso respecto a recibido_en, límite de
+        conectividad celular del caso. Si incumple la ventana, responde 422 y
+        no publica el evento. Regla de negocio 2 e idempotencia: evento_id se
+        forma exactamente como bus_id:timestamp. El Gateway busca primero
+        esa identidad:
+        repetir exactamente el mismo reporte devuelve 202 con el mismo
+        evento_id, incluso si el reintento llega más de 180 segundos después
+        del reporte original, y no duplica efectos posteriores. Si se reutiliza
+        esa identidad con datos distintos, responde 409. Esta verificación de
+        ventana y el conflicto de payload aún deben implementarse en el Gateway;
+        hoy publica reenvíos y delega deduplicación a los consumidores.
+      servers:
+        - url: http://localhost:3001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NuevaPosicion'
+            example:
+              bus_id: bus-42
+              ruta_id: ruta-1
+              timestamp: '2026-12-06T14:10:00Z'
+              lat: 7.8891
+              lon: -72.4967
+              velocidad_kmh: 25
+              estado: EN_RUTA
+      responses:
+        '202':
+          description: Posición aceptada o reenvío idempotente reconocido.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PosicionAceptada'
+        '400':
+          description: Faltan campos o algún valor no cumple el formato o rango permitido.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: El mismo bus_id y timestamp ya se registraron con otros datos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: El timestamp está en el futuro o el reporte supera 180 segundos de atraso.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Kafka no está disponible; el GPS puede reintentar la publicación.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /rutas/{rutaId}/buses:
+    get:
+      tags: [Tiempo real]
+      operationId: consultarVistaEnVivoDeRuta
+      summary: Consulta la posición vigente de los buses de una ruta
+      description: >-
+        Devuelve una VistaEnVivoRuta, recurso de lectura construido a partir de
+        las posiciones más recientes por bus; no corresponde a una tabla de
+        base de datos. Para cada bus gana el timestamp de origen más reciente,
+        aunque el reporte haya llegado antes que uno más antiguo. La vista
+        informa actualizado_en para que el consumidor evalúe su frescura y
+        admite caché pública de hasta 15 segundos. Si aún no hay posiciones,
+        devuelve una vista válida con buses vacío.
+      servers:
+        - url: http://localhost:3002
+      parameters:
+        - $ref: '#/components/parameters/RutaId'
+      responses:
+        '200':
+          description: Vista vigente de la ruta, posiblemente sin buses reportados aún.
+          headers:
+            Cache-Control:
+              schema: { type: string, example: 'public, max-age=15' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VistaEnVivoRuta'
+        '503':
+          description: El servicio de tiempo real o Redis no está disponible.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /buses/{busId}:
+    get:
+      tags: [Tiempo real]
+      operationId: consultarPosicionVigenteDeBus
+      summary: Consulta la última posición conocida de un bus
+      description: >-
+        Devuelve el último estado por timestamp de captura GPS, no por orden de
+        llegada. La respuesta incluye el timestamp del reporte para que el
+        cliente pueda evaluar su frescura y se puede almacenar en caché por
+        hasta 15 segundos.
+      servers:
+        - url: http://localhost:3002
+      parameters:
+        - name: busId
+          in: path
+          required: true
+          description: Identificador estable del bus.
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: Última posición conocida del bus.
+          headers:
+            Cache-Control:
+              schema: { type: string, example: 'public, max-age=15' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusEnVivo'
+        '404':
+          description: Todavía no hay una posición conocida para ese bus.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: El servicio de tiempo real o Redis no está disponible.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /llegadas/{rutaId}/{paradaId}:
+    get:
+      tags: [Tiempo real]
+      operationId: consultarLlegadaPorParada
+      summary: Consulta el tiempo estimado de llegada a una parada
+      description: >-
+        Devuelve la última estimación calculada a partir de una posición GPS.
+        actualizado_en indica el timestamp del reporte usado en el cálculo;
+        una respuesta puede estar desactualizada si el consumidor de eventos
+        está atrasado.
+      servers:
+        - url: http://localhost:3003
+      parameters:
+        - $ref: '#/components/parameters/RutaId'
+        - name: paradaId
+          in: path
+          required: true
+          description: Identificador de la parada.
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: Estimación disponible para la ruta y parada.
+          headers:
+            Cache-Control:
+              schema: { type: string, example: 'public, max-age=15' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstimacionLlegada'
+        '404':
+          description: No hay una estimación disponible para esa ruta y parada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: El servicio de estimación o Redis no está disponible.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /alertas/activas:
+    get:
+      tags: [Operación]
+      operationId: consultarAlertasActivas
+      summary: Consulta las alertas activas para el operador de flota
+      description: >-
+        Devuelve hasta las 50 alertas activas más recientes. Una posición con
+        estado DETENIDO genera una alerta BUS_DETENIDO; un mismo evento_id no
+        debe crear dos alertas activas. Se puede filtrar por bus_id y evento_id
+        para correlacionar la alerta con la posición, y cada alerta incluye el
+        evento_id de origen. Los filtros se aplican antes del límite de 50. La
+        proyección de alertas es asíncrona: después de aceptar el evento, la
+        alerta debe aparecer aquí en un máximo de 15 segundos. Una respuesta
+        200 con lista vacía dentro de esa ventana significa que aún no hay
+        alerta visible; después de la ventana indica que no hay alerta activa
+        para esos filtros. La implementación actual aún no admite filtros ni
+        garantiza ese tiempo de propagación.
+      servers:
+        - url: http://localhost:3004
+      parameters:
+        - name: bus_id
+          in: query
+          required: false
+          description: Limita la consulta a las alertas activas de este bus.
+          schema: { type: string, minLength: 1 }
+        - name: evento_id
+          in: query
+          required: false
+          description: Limita la consulta a las alertas asociadas a este reporte GPS.
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: Lista de alertas activas; puede estar vacía.
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 50
+                items:
+                  $ref: '#/components/schemas/AlertaActiva'
+        '503':
+          description: El servicio de alertas o Redis no está disponible.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /reportes/frecuencia/{rutaId}:
+    get:
+      tags: [Histórico]
+      operationId: consultarFrecuenciaPorRuta
+      summary: Consulta la frecuencia histórica de una ruta por hora
+      description: El intervalo se interpreta en UTC y debe tener desde anterior a hasta.
+      servers:
+        - url: http://localhost:3006
+      parameters:
+        - $ref: '#/components/parameters/RutaId'
+        - name: desde
+          in: query
+          required: true
+          description: Inicio inclusivo del intervalo RFC 3339.
+          schema: { type: string, format: date-time }
+        - name: hasta
+          in: query
+          required: true
+          description: Fin inclusivo del intervalo RFC 3339.
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Conteo de eventos por franja horaria.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReporteFrecuencia'
+        '400':
+          description: Falta desde o hasta, tienen formato inválido, o desde no antecede a hasta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: El servicio de reportes o PostgreSQL no está disponible.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  parameters:
+    RutaId:
+      name: rutaId
+      in: path
+      required: true
+      description: Identificador de la ruta.
+      schema: { type: string, minLength: 1 }
+  schemas:
+    NuevaPosicion:
+      type: object
+      additionalProperties: false
+      required: [bus_id, ruta_id, timestamp, lat, lon, velocidad_kmh, estado]
+      properties:
+        bus_id: { type: string, minLength: 1, description: Identificador estable del bus. }
+        ruta_id: { type: string, minLength: 1 }
+        timestamp:
+          type: string
+          format: date-time
+          description: Instante de captura GPS, RFC 3339 con zona horaria.
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lon: { type: number, minimum: -180, maximum: 180 }
+        velocidad_kmh: { type: number, minimum: 0, maximum: 300 }
+        estado: { type: string, enum: [EN_RUTA, DETENIDO, FUERA_DE_RUTA, SIN_SENAL] }
+    PosicionAceptada:
+      type: object
+      required: [recibido, evento_id]
+      properties:
+        recibido: { type: boolean, const: true }
+        evento_id:
+          type: string
+          description: Identidad idempotente formada exactamente como bus_id:timestamp.
+          example: 'bus-42:2026-12-06T14:10:00Z'
+    BusEnVivo:
+      type: object
+      required: [bus_id, ruta_id, timestamp, lat, lon, velocidad_kmh, estado]
+      properties:
+        bus_id: { type: string }
+        ruta_id: { type: string }
+        timestamp: { type: string, format: date-time }
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lon: { type: number, minimum: -180, maximum: 180 }
+        velocidad_kmh: { type: number, minimum: 0, maximum: 300 }
+        estado: { type: string, enum: [EN_RUTA, DETENIDO, FUERA_DE_RUTA, SIN_SENAL] }
+    VistaEnVivoRuta:
+      type: object
+      description: Recurso de lectura calculado, no tabla; agregado de las posiciones vigentes de una ruta.
+      required: [ruta_id, actualizado_en, buses]
+      properties:
+        ruta_id: { type: string }
+        actualizado_en: { type: string, format: date-time }
+        buses:
+          type: array
+          items: { $ref: '#/components/schemas/BusEnVivo' }
+    EstimacionLlegada:
+      type: object
+      required: [ruta_id, parada_id, bus_id, eta_minutos, actualizado_en]
+      properties:
+        ruta_id: { type: string }
+        parada_id: { type: string }
+        bus_id: { type: string }
+        eta_minutos: { type: integer, minimum: 0 }
+        actualizado_en: { type: string, format: date-time }
+    AlertaActiva:
+      type: object
+      required: [tipo, bus_id, ruta_id, evento]
+      properties:
+        tipo: { type: string, enum: [BUS_DETENIDO, FUERA_DE_RUTA, SIN_REPORTAR] }
+        bus_id: { type: string }
+        ruta_id: { type: string }
+        evento:
+          type: object
+          required: [evento_id, timestamp, estado]
+          properties:
+            evento_id: { type: string }
+            timestamp: { type: string, format: date-time }
+            estado: { type: string, enum: [EN_RUTA, DETENIDO, FUERA_DE_RUTA, SIN_SENAL] }
+    FranjaFrecuencia:
+      type: object
+      required: [franja_horaria, eventos]
+      properties:
+        franja_horaria: { type: string, format: date-time }
+        eventos: { type: integer, minimum: 0 }
+    ReporteFrecuencia:
+      type: object
+      required: [ruta_id, franjas]
+      properties:
+        ruta_id: { type: string }
+        franjas:
+          type: array
+          items: { $ref: '#/components/schemas/FranjaFrecuencia' }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        detalles:
+          type: array
+          items:
+            type: object
+            properties:
+              campo: { type: string }
+              regla: { type: string }
+              detalle: { type: string }

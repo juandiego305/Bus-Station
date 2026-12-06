@@ -212,3 +212,9 @@ Cada servicio referencia `libs/shared` como dependencia local
 cd libs/shared && npm install && cd ../..
 for s in services/*/; do (cd "$s" && npm install); done
 ```
+
+## Entregables del examen final
+
+- Contrato OpenAPI: [docs/openapi.yaml](docs/openapi.yaml)
+- Prueba del contrato: [docs/prueba-contrato.md](docs/prueba-contrato.md)
+- Cierre y revisión de la decisión: [docs/cierre.md](docs/cierre.md)
