@@ -215,7 +215,20 @@ for s in services/*/; do (cd "$s" && npm install); done
 
 ## Entregables del examen final
 
+**Video del examen final:** [Enlace de YouTube](https://youtu.be/sTTjZdBbiws)
+
 - Contrato OpenAPI: [docs/openapi.yaml](docs/openapi.yaml)
 - Captura del contrato en editor.swagger.io: [docs/img/swagger.png](docs/img/swagger.png)
 - Prueba del contrato: [docs/prueba-contrato.md](docs/prueba-contrato.md)
 - Cierre y revisión de la decisión: [docs/cierre.md](docs/cierre.md)
+
+### Quién hizo qué (examen final)
+
+| Integrante | GitHub | Aporte | Parte del video |
+|---|---|---|---|
+| Yarley Guillen | `YGGR29` | Primera versión del contrato `docs/openapi.yaml`, de la prueba del contrato y de `docs/cierre.md` | 1. El flujo y los recursos · 4. La mirada atrás |
+| Javier Guerrero | `javieradrianrgue` | Segunda regla de negocio (RF-03) y errores 401/403, nueva prueba con un agente sin contexto y sus tres cambios, captura de editor.swagger.io | 3. Las reglas y la prueba |
+| Juan Diego Contreras Garcia | `juandiego305` | Definición de `actualizado_en` en la vista de ruta (suposición 15) | — |
+| Yefferson Delgado | `YeffersonDelgado` | Definición de la alerta `SIN_REPORTAR` (suposición 9) | — |
+| Juan Quintero | `Juanda-quitero27` | Reintento ante 503 con `Retry-After` (suposición 5) | — |
+| Luis Soto | `lesg1151860` | Tabla de quién hizo qué y enlace del video en el README | 2. Una operación completa |
